@@ -21,19 +21,41 @@
   let userRoleFilter = '';
   let currentRecordType = 'asset';
 
-  const pages = [
-    ['dashboard', 'Dashboard', 'house'],
-    ['inventory', 'Asset Inventory', 'boxes'],
-    ['categories', 'Categories', 'layers'],
-    ['locations', 'Locations', 'pin'],
-    ['assignment', 'Asset Assignment', 'swap'],
-    ['borrowed', 'Borrowed Equipment', 'hand'],
-    ['maintenance', 'Maintenance', 'wrench'],
-    ['reports', 'Reports', 'chart'],
-    ['activity', 'Activity Log', 'clock'],
-    ['users', 'User Management', 'users'],
-    ['records', 'Asset Records', 'filePlus'],
+  const navGroups = [
+    {
+      label: 'Overview',
+      items: [['dashboard', 'Dashboard', 'house']],
+    },
+    {
+      label: 'Inventory',
+      items: [
+        ['inventory', 'Asset Inventory', 'boxes'],
+        ['categories', 'Categories', 'layers'],
+        ['locations', 'Locations', 'pin'],
+      ],
+    },
+    {
+      label: 'Operations',
+      items: [
+        ['assignment', 'Asset Assignment', 'swap'],
+        ['borrowed', 'Borrowed Equipment', 'hand'],
+        ['maintenance', 'Maintenance', 'wrench'],
+      ],
+    },
+    {
+      label: 'Insights & Audit',
+      items: [
+        ['reports', 'Reports', 'chart'],
+        ['activity', 'Activity Log', 'clock'],
+        ['records', 'Asset Records', 'filePlus'],
+      ],
+    },
+    {
+      label: 'Administration',
+      items: [['users', 'User Management', 'users']],
+    },
   ];
+  const pages = navGroups.flatMap((g) => g.items);
 
   const canWrite = () =>
     currentUser && ['Administrator', 'Laboratory Technician'].includes(currentUser.role);
@@ -782,7 +804,7 @@
             .join('')}
         </select>
         <button class="btn btn-icon" data-action="export-assignments-csv" title="Export CSV" aria-label="Export CSV">${icon('download')}</button>
-        <button class="btn btn-primary btn-icon" data-page="assignment" title="New Assignment" aria-label="New Assignment">${icon('plus')}</button>
+        ${canWrite() ? `<button class="btn btn-primary btn-icon" data-page="assignment" title="New Assignment" aria-label="New Assignment">${icon('plus')}</button>` : ''}
       </div>`;
     return `${pageHead('Borrowed Equipment', 'Track active, overdue, and returned equipment loans.', toolbar)}${assignmentStatsHtml()}${assignmentTable(filtered, 'Borrowed equipment log')}`;
   }
@@ -1494,7 +1516,7 @@
           ${typeTabs
             .map(
               ([val, label, ic]) =>
-                `<button type="button" class="record-pill ${currentRecordType === val ? 'active' : ''}" data-action="select-record-type" data-type="${val}">${icon(ic)}${label}</button>`
+                `<button type="button" role="tab" aria-selected="${currentRecordType === val}" class="record-pill ${currentRecordType === val ? 'active' : ''}" data-action="select-record-type" data-type="${val}">${icon(ic)}${label}</button>`
             )
             .join('')}
         </div>
@@ -1624,7 +1646,31 @@
   }
 
   function closeModal() {
+    document.body.classList.remove('printing-label');
     $('#modalBackdrop').classList.remove('open');
+  }
+
+  function openConfirmModal({ title, sub = 'Please confirm this action', message, confirmText = 'Confirm', danger = false, onConfirm }) {
+    openModal(
+      title,
+      `<div class="modal-section"><p style="margin:0;line-height:1.55">${esc(message)}</p></div>`,
+      confirmText,
+      { icon: danger ? 'alert' : 'info', sub }
+    );
+    const submitBtn = $('#modalSubmit');
+    if (submitBtn) {
+      if (danger) submitBtn.className = 'btn btn-danger';
+      submitBtn.onclick = async () => {
+        submitBtn.disabled = true;
+        try {
+          await onConfirm();
+          closeModal();
+        } catch (error) {
+          submitBtn.disabled = false;
+          toast(error.message);
+        }
+      };
+    }
   }
 
   function openAssetDetails(id) {
@@ -1709,7 +1755,10 @@
       'Print Label',
       { icon: 'qr', sub: `${asset.tag} \u2014 ${asset.name}` }
     );
-    $('#modalSubmit').onclick = () => window.print();
+    $('#modalSubmit').onclick = () => {
+      document.body.classList.add('printing-label');
+      window.print();
+    };
   }
 
   function openAssetForm(id) {
@@ -2230,6 +2279,7 @@
       event.preventDefault();
       page = nav.dataset.page;
       document.querySelector('.sidebar').classList.remove('open');
+      if ($('#sidebarBackdrop')) $('#sidebarBackdrop').classList.remove('open');
       renderCurrent();
       return;
     }
@@ -2256,11 +2306,17 @@
           openAssetForm(id);
           return;
         case 'archive-asset':
-          if (confirm('Archive this asset? Its history will be retained.')) {
-            await api(`/api/assets/${id}`, 'DELETE');
-            await refreshAndRender();
-            toast('Asset archived');
-          }
+          openConfirmModal({
+            title: 'Archive asset',
+            message: 'Archive this asset? Its assignment and maintenance history will be retained.',
+            confirmText: 'Archive',
+            danger: true,
+            onConfirm: async () => {
+              await api(`/api/assets/${id}`, 'DELETE');
+              await refreshAndRender();
+              toast('Asset archived');
+            },
+          });
           return;
         case 'export-inventory-csv':
           downloadCsv(
@@ -2291,11 +2347,17 @@
           openLocationForm(id);
           return;
         case 'delete-location':
-          if (confirm('Delete this location?')) {
-            await api(`/api/locations/${id}`, 'DELETE');
-            await refreshAndRender();
-            toast('Location deleted');
-          }
+          openConfirmModal({
+            title: 'Delete location',
+            message: 'Delete this location? This cannot be undone if no assets reference it.',
+            confirmText: 'Delete',
+            danger: true,
+            onConfirm: async () => {
+              await api(`/api/locations/${id}`, 'DELETE');
+              await refreshAndRender();
+              toast('Location deleted');
+            },
+          });
           return;
         case 'return-assignment':
           await api(`/api/assignments/${id}/return`, 'POST', { returned_at: todayIso() });
@@ -2353,14 +2415,21 @@
           if (!targetUser) return;
           const nextActive = !targetUser.active;
           const label = nextActive ? 'activate' : 'deactivate';
-          if (!confirm(`Are you sure you want to ${label} ${targetUser.display_name}?`)) return;
-          await api(`/api/users/${id}`, 'PUT', {
-            display_name: targetUser.display_name,
-            role: targetUser.role,
-            active: nextActive,
+          openConfirmModal({
+            title: `${nextActive ? 'Activate' : 'Deactivate'} user`,
+            message: `Are you sure you want to ${label} ${targetUser.display_name} (@${targetUser.username})?`,
+            confirmText: nextActive ? 'Activate' : 'Deactivate',
+            danger: !nextActive,
+            onConfirm: async () => {
+              await api(`/api/users/${id}`, 'PUT', {
+                display_name: targetUser.display_name,
+                role: targetUser.role,
+                active: nextActive,
+              });
+              await refreshAndRender();
+              toast(`User ${nextActive ? 'activated' : 'deactivated'}`);
+            },
           });
-          await refreshAndRender();
-          toast(`User ${nextActive ? 'activated' : 'deactivated'}`);
           return;
         }
         case 'change-password':
@@ -2399,11 +2468,18 @@
         }
         case 'archive-record': {
           const recordId = action.dataset.recordId;
-          if (recordId && confirm('Archive this history record?')) {
-            await api(`/api/record-history/${encodeURIComponent(recordId)}`, 'DELETE');
-            await refreshAndRender();
-            toast('History record archived');
-          }
+          if (!recordId) return;
+          openConfirmModal({
+            title: 'Archive history record',
+            message: 'Archive this history record? The underlying asset and operational records are retained.',
+            confirmText: 'Archive',
+            danger: true,
+            onConfirm: async () => {
+              await api(`/api/record-history/${encodeURIComponent(recordId)}`, 'DELETE');
+              await refreshAndRender();
+              toast('History record archived');
+            },
+          });
           return;
         }
         case 'export-records-json': {
@@ -2418,19 +2494,34 @@
           return;
         }
         case 'import-legacy': {
-          if (!confirm("Import this browser's saved dashboard assets and Asset Records history into SQLite?")) return;
-          const local = JSON.parse(localStorage.getItem(LEGACY_HISTORY_KEY) || '[]');
-          const dashboard = JSON.parse(localStorage.getItem(LEGACY_DASHBOARD_KEY) || 'null');
-          const clean = Array.isArray(local)
-            ? local.filter((r) => r && r.id && r.type && r.data && r.reason && r.createdAt && !String(r.id).startsWith('sample-'))
-            : [];
-          if (!clean.length && !dashboard) {
-            toast('No saved browser data was found.');
-            return;
-          }
-          await api('/api/record-history', 'POST', { records: clean.slice(0, 500), dashboard });
-          await refreshAndRender();
-          toast('Browser records imported.');
+          openConfirmModal({
+            title: 'Import browser data',
+            message: "Import this browser's saved dashboard assets and Asset Records history into SQLite? Existing rows are kept and browser storage stays untouched.",
+            confirmText: 'Import data',
+            onConfirm: async () => {
+              const local = JSON.parse(localStorage.getItem(LEGACY_HISTORY_KEY) || '[]');
+              const dashboard = JSON.parse(localStorage.getItem(LEGACY_DASHBOARD_KEY) || 'null');
+              const clean = Array.isArray(local)
+                ? local.filter((r) => r && r.id && r.type && r.data && r.reason && r.createdAt && !String(r.id).startsWith('sample-'))
+                : [];
+              if (!clean.length && !dashboard) {
+                toast('No saved browser data was found.');
+                return;
+              }
+              if (clean.length > 500) {
+                for (let i = 0; i < clean.length; i += 500) {
+                  await api('/api/record-history', 'POST', {
+                    records: clean.slice(i, i + 500),
+                    dashboard: i === 0 ? dashboard : null,
+                  });
+                }
+              } else {
+                await api('/api/record-history', 'POST', { records: clean, dashboard });
+              }
+              await refreshAndRender();
+              toast('Browser records imported.');
+            },
+          });
           return;
         }
       }
@@ -2546,15 +2637,37 @@
       }).format(new Date());
     }
 
+    const toggleDrawer = (open) => {
+      const sb = document.querySelector('.sidebar');
+      const bd = $('#sidebarBackdrop');
+      const shouldOpen = open === undefined ? !sb.classList.contains('open') : open;
+      sb.classList.toggle('open', shouldOpen);
+      if (bd) bd.classList.toggle('open', shouldOpen);
+    };
+
     if ($('#mobileMenu')) {
-      $('#mobileMenu').onclick = () => document.querySelector('.sidebar').classList.toggle('open');
+      $('#mobileMenu').onclick = () => toggleDrawer();
     }
-    $('#nav').innerHTML = pages
+    if ($('#sidebarBackdrop')) {
+      $('#sidebarBackdrop').onclick = () => toggleDrawer(false);
+    }
+
+    $('#nav').innerHTML = navGroups
       .map(
-        ([key, label, iconName]) =>
-          `<button data-page="${key}" class="${key === page ? 'active' : ''}">${icon(iconName)}${label}</button>`
+        (group) => `
+      <div class="nav-group">
+        <div class="nav-label">${esc(group.label)}</div>
+        ${group.items
+          .map(
+            ([key, label, iconName]) =>
+              `<button data-page="${key}" class="${key === page ? 'active' : ''}">${icon(iconName)}${label}</button>`
+          )
+          .join('')}
+      </div>`
       )
       .join('');
+
+    window.addEventListener('afterprint', () => document.body.classList.remove('printing-label'));
 
     document.addEventListener('click', handleClick);
     document.addEventListener('submit', handleSubmit);

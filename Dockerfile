@@ -5,7 +5,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY index.html auth.html asset-records.html server.py schema.sql ./
+COPY index.html auth.html server.py schema.sql ./
 COPY static/ ./static/
 
 RUN groupadd --system --gid 10001 clams \

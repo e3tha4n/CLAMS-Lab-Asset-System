@@ -48,5 +48,3 @@ docker compose cp app:/tmp/clams-backup.sqlite3 ./clams-backup.sqlite3
 ```sh
 python -m unittest test_server.py -v
 ```
-
-See [BACKEND-SETUP.md](BACKEND-SETUP.md) for additional configuration details.

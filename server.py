@@ -250,7 +250,7 @@ class Handler(BaseHTTPRequestHandler):
             self.static(path.lstrip("/"))
         elif path in ("/", "/auth.html"):
             self.static("auth.html")
-        elif path in ("/index.html", "/asset-records.html"):
+        elif path == "/index.html":
             if not self.session():
                 self.send_response(HTTPStatus.SEE_OTHER)
                 self.send_header("Location", "/auth.html")
@@ -418,9 +418,11 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 with _LOGIN_LOCK:
                     _LOGIN_FAILURES.pop(ip, None)
+                now_int = int(time.time())
+                conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now_int,))
                 token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
                 conn.execute("INSERT INTO sessions(token_hash,user_id,csrf_token,expires_at) VALUES(?,?,?,?)",
-                             (hashlib.sha256(token.encode()).hexdigest(), row["id"], csrf, int(time.time()) + SESSION_SECONDS))
+                             (hashlib.sha256(token.encode()).hexdigest(), row["id"], csrf, now_int + SESSION_SECONDS))
                 self.audit(conn, row["id"], "Login", f"{row['username']} signed in")
             cookie = f"clams_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_SECONDS}" + ("; Secure" if self.is_secure_cookie() else "")
             self.reply(200, {"id": row["id"], "username": row["username"], "name": row["display_name"], "role": row["role"], "csrf": csrf}, {"Set-Cookie": cookie})
