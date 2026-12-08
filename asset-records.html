@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#14243a">
+  <title>CLAMS | Asset Records</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/records.css">
+</head>
+
+<body>
+  <main class="wrap">
+    <section class="panel form-panel">
+      <div class="panel-head">
+        <div>
+          <h1 class="panel-title">New Record Entry</h1>
+          <div class="panel-sub">Commits operational changes and history together in SQLite.</div>
+        </div>
+      </div>
+
+      <form id="recordForm">
+        <div class="field">
+          <label for="recordType">Record Type <span class="required">*</span></label>
+          <select id="recordType" name="type">
+            <option value="asset">Asset (Add / Update)</option>
+            <option value="assignment">Equipment Assignment</option>
+            <option value="borrowing">Equipment Borrowing</option>
+            <option value="maintenance">Maintenance Report</option>
+          </select>
+        </div>
+
+        <div id="typeFields"></div>
+
+        <div class="field" style="margin-top:12px">
+          <label for="reason">Reason / Remarks <span class="required">*</span></label>
+          <input id="reason" name="reason" required maxlength="500" placeholder="Reason for this record">
+        </div>
+
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit">
+            <span data-icon="save"></span> Save Record
+          </button>
+          <button class="btn" type="reset">Clear</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">Record History</h2>
+          <div class="panel-sub" id="recordCount">Loading...</div>
+        </div>
+        <div class="top-actions">
+          <select id="typeFilter" aria-label="Filter by record type" style="padding:7px 10px;border:1px solid var(--line);border-radius:9px;font:inherit">
+            <option value="">All types</option>
+            <option value="asset">Asset</option>
+            <option value="assignment">Assignment</option>
+            <option value="borrowing">Borrowing</option>
+            <option value="maintenance">Maintenance</option>
+          </select>
+          <button class="btn" id="importLegacy" type="button">
+            <span data-icon="upload"></span> Import browser data
+          </button>
+          <button class="btn" id="exportRecords" type="button">
+            <span data-icon="download"></span> Export JSON
+          </button>
+          <button class="btn" id="printRecords" type="button">
+            <span data-icon="print"></span> Print
+          </button>
+          <a class="btn btn-primary" href="index.html">
+            <span data-icon="arrowLeft"></span> Dashboard
+          </a>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Type</th>
+              <th>Details</th>
+              <th>Reason</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="historyRows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/static/js/icons.js"></script>
+  <script src="/static/js/api.js"></script>
+  <script src="/static/js/records.js"></script>
+</body>
+
+</html>

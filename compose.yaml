@@ -1,0 +1,83 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: clams-app:1.0
+    container_name: clams-app
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    environment:
+      CLAMS_HOST: 0.0.0.0
+      CLAMS_PORT: "8080"
+      CLAMS_DB_PATH: /app/data/clams.sqlite3
+      CLAMS_ADMIN_USER: ${CLAMS_ADMIN_USER:-admin}
+      CLAMS_ADMIN_PASSWORD: ${CLAMS_ADMIN_PASSWORD:?Set CLAMS_ADMIN_PASSWORD in .env before starting CLAMS}
+      CLAMS_SECURE_COOKIE: ${CLAMS_SECURE_COOKIE:-auto}
+    expose:
+      - "8080"
+    volumes:
+      - clams-data:/app/data
+    networks:
+      - clams-network
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  proxy:
+    image: caddy:2.9.1-alpine
+    container_name: clams-proxy
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${CLAMS_HTTP_PORT:-8080}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - clams-network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  tunnel:
+    image: cloudflare/cloudflared:2025.2.1
+    container_name: clams-tunnel
+    restart: unless-stopped
+    depends_on:
+      proxy:
+        condition: service_healthy
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    networks:
+      - clams-network
+
+networks:
+  clams-network:
+    driver: bridge
+
+volumes:
+  clams-data:
+  caddy-data:
+  caddy-config:

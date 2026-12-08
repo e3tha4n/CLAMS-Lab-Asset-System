@@ -1,0 +1,274 @@
+:root {
+  --navy: #14243a;
+  --navy2: #1c314d;
+  --blue: #3768db;
+  --ink: #19283b;
+  --muted: #8190a2;
+  --line: #e8edf2;
+  --bg: #f5f7fa;
+  --green: #15966a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px 'DM Sans', sans-serif;
+}
+
+.svg-icon {
+  width: 1em;
+  height: 1em;
+  display: inline-block;
+  vertical-align: -0.14em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(320px, .9fr) minmax(430px, 1.1fr);
+}
+
+.brand-side {
+  background: var(--navy);
+  color: #fff;
+  padding: 42px 8vw;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  overflow: hidden;
+}
+
+.brand-side:after {
+  content: '';
+  position: absolute;
+  width: 540px;
+  height: 540px;
+  border-radius: 50%;
+  border: 1px solid #ffffff13;
+  right: -250px;
+  bottom: -270px;
+  box-shadow: 0 0 0 65px #ffffff08, 0 0 0 130px #ffffff05;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #fff;
+  text-decoration: none;
+  font: 800 16px Manrope, sans-serif;
+  letter-spacing: .2px;
+  position: relative;
+  z-index: 1;
+}
+
+.brand-mark {
+  height: 40px;
+  width: 40px;
+  border-radius: 12px;
+  background: #416fe0;
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+}
+
+.brand small {
+  display: block;
+  color: #91a2b8;
+  font: 500 10px 'DM Sans';
+  letter-spacing: 1.2px;
+  margin-top: 3px;
+}
+
+.hero {
+  position: relative;
+  z-index: 1;
+  max-width: 470px;
+  margin: auto 0;
+}
+
+.eyebrow {
+  color: #94b2ff;
+  text-transform: uppercase;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.7px;
+}
+
+.hero h1 {
+  font: 800 clamp(32px, 4vw, 48px)/1.12 Manrope, sans-serif;
+  letter-spacing: -1.5px;
+  margin: 17px 0;
+}
+
+.hero p {
+  color: #aab9cd;
+  line-height: 1.65;
+  margin: 0;
+  font-size: 14px;
+}
+
+.brand-foot {
+  position: relative;
+  z-index: 1;
+  color: #8193aa;
+  font-size: 12px;
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.auth-side {
+  display: grid;
+  place-items: center;
+  padding: 40px 24px;
+}
+
+.auth-card {
+  width: min(410px, 100%);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 32px;
+  box-shadow: 0 12px 30px rgba(20, 36, 58, .06);
+  animation: cardEnter .32s cubic-bezier(.22, 1, .36, 1) both;
+}
+
+@keyframes cardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.auth-card h2 {
+  font: 800 22px Manrope, sans-serif;
+  margin: 0 0 6px;
+}
+
+.auth-sub {
+  margin: 0 0 22px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.field {
+  margin-bottom: 16px;
+}
+
+.field label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 6px;
+  color: var(--ink);
+}
+
+.input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-wrap input {
+  width: 100%;
+  padding: 10px 38px 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: inherit;
+  color: var(--ink);
+  background: #fff;
+}
+
+.input-wrap input:focus {
+  outline: none;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(55, 104, 219, .12);
+}
+
+.toggle-pass {
+  position: absolute;
+  right: 10px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 4px;
+}
+
+.btn-primary {
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  padding: 11px 16px;
+  background: var(--blue);
+  color: #fff;
+  font: 600 14px 'DM Sans', sans-serif;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.btn-primary:hover {
+  background: #2f5cc7;
+}
+
+.btn-primary:disabled {
+  opacity: .65;
+  cursor: not-allowed;
+}
+
+.error-box {
+  display: none;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fdf2f2;
+  border: 1px solid #f7d4d4;
+  color: #b42318;
+  font-size: 13px;
+}
+
+.error-box.show {
+  display: block;
+}
+
+.auth-note {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+@media (max-width: 860px) {
+  .shell {
+    grid-template-columns: 1fr;
+  }
+
+  .brand-side {
+    padding: 28px 24px;
+    gap: 24px;
+  }
+}

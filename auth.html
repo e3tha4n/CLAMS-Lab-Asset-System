@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#14243a">
+  <title>CLAMS | Sign in</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/auth.css">
+</head>
+
+<body>
+  <div class="shell">
+    <section class="brand-side">
+      <a class="brand" href="/auth.html">
+        <span class="brand-mark" data-icon="desktop"></span>
+        <span>CLAMS<small>COMPUTER LAB ASSET MANAGEMENT</small></span>
+      </a>
+      <div class="hero">
+        <div class="eyebrow">Platform Technologies · Self-Hosted</div>
+        <h1>Track every lab asset in one place.</h1>
+        <p>Manage computer laboratory hardware, assignments, borrowing, and maintenance history with persistent SQLite storage.</p>
+      </div>
+      <div class="brand-foot">
+        <span><span data-icon="shield"></span> Session &amp; CSRF Protected</span>
+        <span><span data-icon="database"></span> Persistent SQLite Storage</span>
+      </div>
+    </section>
+
+    <section class="auth-side">
+      <div class="auth-card">
+        <h2>Sign in to CLAMS</h2>
+        <p class="auth-sub">Enter your laboratory administrator or technician credentials.</p>
+        <div class="error-box" id="loginError" role="alert"></div>
+        <form id="loginForm">
+          <div class="field">
+            <label for="username">Username</label>
+            <div class="input-wrap">
+              <input id="username" name="username" type="text" required autocomplete="username" placeholder="Enter username">
+            </div>
+          </div>
+          <div class="field">
+            <label for="password">Password</label>
+            <div class="input-wrap">
+              <input id="password" name="password" type="password" required autocomplete="current-password" placeholder="Enter password">
+              <button class="toggle-pass" type="button" data-toggle="password" data-icon="eye" aria-label="Show or hide password"></button>
+            </div>
+          </div>
+          <button class="btn-primary" id="loginSubmit" type="submit">
+            <span data-icon="login"></span> Sign in
+          </button>
+        </form>
+        <div class="auth-note">
+          Public registration is disabled. Contact an administrator to create or reset an account.
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="/static/js/icons.js"></script>
+  <script src="/static/js/api.js"></script>
+  <script src="/static/js/auth.js"></script>
+</body>
+
+</html>
