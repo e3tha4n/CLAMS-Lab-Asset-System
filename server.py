@@ -16,6 +16,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from datetime import date
+from typing import Literal, overload
 from urllib.parse import parse_qs, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent
@@ -25,7 +26,7 @@ HOST = os.environ.get("CLAMS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("CLAMS_PORT", "8080"))
 SECURE_COOKIE_MODE = os.environ.get("CLAMS_SECURE_COOKIE", "0").strip().lower()
 SESSION_SECONDS = 8 * 60 * 60
-ROLES = {"Administrator", "Laboratory Technician", "Instructor"}
+ROLES = {"Administrator", "Laboratory Technician", "Instructor", "User"}
 LOGIN_WINDOW_SECONDS = 300
 LOGIN_MAX_ATTEMPTS = 10
 _LOGIN_LOCK = threading.Lock()
@@ -59,6 +60,26 @@ def hash_password(password: str) -> str:
 def initialize() -> None:
     with connect() as conn:
         conn.executescript((ROOT / "schema.sql").read_text(encoding="utf-8"))
+        # Migrate existing users table if it still has the 3-role CHECK constraint.
+        row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'").fetchone()
+        if row and "'User'" not in (row["sql"] or ""):
+            conn.execute("PRAGMA foreign_keys=OFF")
+            conn.executescript("""
+                CREATE TABLE users_new (
+                  id INTEGER PRIMARY KEY,
+                  username TEXT NOT NULL UNIQUE,
+                  display_name TEXT NOT NULL,
+                  password_hash TEXT NOT NULL,
+                  role TEXT NOT NULL CHECK (role IN ('Administrator','Laboratory Technician','Instructor','User')),
+                  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+                  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                INSERT INTO users_new(id,username,display_name,password_hash,role,active,created_at)
+                  SELECT id,username,display_name,password_hash,role,active,created_at FROM users;
+                DROP TABLE users;
+                ALTER TABLE users_new RENAME TO users;
+            """)
+            conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (int(time.time()),))
         username, password = os.environ.get("CLAMS_ADMIN_USER"), os.environ.get("CLAMS_ADMIN_PASSWORD")
         if username and password:
@@ -83,9 +104,9 @@ def password_matches(password: str, stored: str) -> bool:
 class Handler(BaseHTTPRequestHandler):
     server_version = "CLAMS/1.0"
 
-    def log_message(self, fmt: str, *args: object) -> None:
+    def log_message(self, format: str, *args: object) -> None:
         # Keep request logs useful without including request bodies or cookies.
-        super().log_message(fmt, *args)
+        super().log_message(format, *args)
 
     def reply(self, status: int, body: object, headers: dict[str, str] | None = None) -> None:
         payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -343,15 +364,20 @@ class Handler(BaseHTTPRequestHandler):
                     locs = conn.execute("SELECT * FROM locations ORDER BY name").fetchall()
                     assignments = conn.execute("""SELECT x.*,a.tag,a.name asset_name FROM assignments x
                         JOIN assets a ON a.id=x.asset_id ORDER BY x.id DESC""").fetchall()
-                    maintenance = conn.execute("""SELECT x.*,a.tag,a.name asset_name FROM maintenance_records x
-                        JOIN assets a ON a.id=x.asset_id ORDER BY x.id DESC""").fetchall()
+                    maintenance = conn.execute("""SELECT x.*,a.tag,a.name asset_name,
+                        u.display_name reporter_name,u.username reporter_username,u.role reporter_role
+                        FROM maintenance_records x
+                        JOIN assets a ON a.id=x.asset_id
+                        LEFT JOIN users u ON u.id=x.created_by
+                        ORDER BY x.id DESC""").fetchall()
                     activity = conn.execute("""SELECT x.*,a.tag,a.name asset_name,u.display_name FROM activity_logs x
                         LEFT JOIN assets a ON a.id=x.asset_id LEFT JOIN users u ON u.id=x.user_id
                         WHERE (?='Administrator' OR x.user_id=?) ORDER BY x.id DESC LIMIT 500""",
                         (user["role"], user["id"])).fetchall()
                     users = conn.execute("""SELECT id,username,display_name,role,active FROM users
-                        WHERE (?='Administrator' OR id=?) ORDER BY display_name""",
-                        (user["role"], user["id"])).fetchall()
+                        WHERE (?='Administrator' OR id=? OR (?='Instructor' AND role='Laboratory Technician' AND active=1))
+                        ORDER BY display_name""",
+                        (user["role"], user["id"], user["role"])).fetchall()
                     self.reply(200, {"assets":[dict(r) for r in assets], "categories":[dict(r) for r in cats],
                         "locations":[dict(r) for r in locs], "assignments":[dict(r) for r in assignments],
                         "maintenance":[dict(r) for r in maintenance], "activity":[dict(r) for r in activity],
@@ -433,8 +459,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             current_pw = str(data.get("current_password", ""))
             new_pw = str(data.get("new_password", ""))
-            if len(new_pw) < 12:
-                self.fail(HTTPStatus.BAD_REQUEST, "New password must contain at least 12 characters")
+            if len(new_pw) < 8:
+                self.fail(HTTPStatus.BAD_REQUEST, "New password must contain at least 8 characters")
                 return
             with connect() as conn:
                 row = conn.execute("SELECT password_hash FROM users WHERE id=? AND active=1", (user["id"],)).fetchone()
@@ -445,12 +471,87 @@ class Handler(BaseHTTPRequestHandler):
                 self.audit(conn, user["id"], "Password changed", f"{user['username']} updated their password")
             self.reply(200, {"ok": True})
             return
+        if path == "/api/profile":
+            user = self.require(csrf=True)
+            if not user:
+                return
+            try:
+                display_name = self.text(data, "display_name", 120)
+                username = self.text(data, "username", 80) if "username" in data else str(user["username"])
+            except ValueError as exc:
+                self.fail(HTTPStatus.BAD_REQUEST, str(exc))
+                return
+            try:
+                with connect() as conn:
+                    conn.execute("UPDATE users SET username=?,display_name=? WHERE id=?", (username, display_name, user["id"]))
+                    self.audit(conn, user["id"], "Profile updated", f"{username} updated profile ({display_name})")
+            except sqlite3.IntegrityError:
+                self.fail(HTTPStatus.CONFLICT, "Username is already taken")
+                return
+            self.reply(200, {"ok": True, "username": username, "display_name": display_name})
+            return
+        if path.startswith("/api/maintenance/") and path.endswith("/forward"):
+            user = self.require("Administrator", "Instructor", csrf=True)
+            if not user:
+                return
+            try:
+                ident = int(path.split("/")[3])
+                technician = self.text(data, "technician", 160)
+                notes = self.text(data, "notes", 1000, False)
+                with connect() as conn:
+                    row = conn.execute("SELECT asset_id,actions,status FROM maintenance_records WHERE id=?", (ident,)).fetchone()
+                    if not row:
+                        raise ValueError("Maintenance record not found")
+                    if row["status"] in ("Completed", "Unrepairable"):
+                        raise ValueError("Closed maintenance records cannot be forwarded")
+                    prefix = f"[Forwarded by {user['role']} {user['display_name']}]"
+                    combined = f"{prefix} {notes}".strip() if notes else prefix
+                    if row["actions"]:
+                        combined = f"{row['actions']}\n{combined}"
+                    conn.execute(
+                        "UPDATE maintenance_records SET technician=?,status='Under Inspection',actions=? WHERE id=?",
+                        (technician, combined[:1000], ident),
+                    )
+                    conn.execute(
+                        "UPDATE assets SET status='Under Maintenance',condition='Under Maintenance',updated_at=CURRENT_TIMESTAMP WHERE id=? AND condition<>'Defective'",
+                        (row["asset_id"],),
+                    )
+                    self.audit(conn, user["id"], "Maintenance forwarded", f"Forwarded ticket {ident} to {technician}", row["asset_id"])
+                self.reply(200, {"ok": True})
+            except (ValueError, TypeError, sqlite3.IntegrityError) as exc:
+                self.fail(HTTPStatus.BAD_REQUEST, str(exc)[:250])
+            except sqlite3.Error:
+                self.fail(HTTPStatus.INTERNAL_SERVER_ERROR, "Database operation failed")
+            return
+        if path == "/api/maintenance":
+            user = self.require(csrf=True)
+            if not user:
+                return
+            try:
+                self.mutate(path, data, user)
+            except (ValueError, TypeError, OverflowError, sqlite3.IntegrityError) as exc:
+                self.fail(HTTPStatus.CONFLICT if isinstance(exc, sqlite3.IntegrityError) else HTTPStatus.BAD_REQUEST, str(exc)[:250])
+            except sqlite3.Error:
+                self.fail(HTTPStatus.INTERNAL_SERVER_ERROR, "Database operation failed")
+            return
+        if path in ("/api/assignments",) or (path.startswith("/api/assignments/") and path.endswith("/return")):
+            user = self.require("Administrator", "Laboratory Technician", "Instructor", csrf=True)
+            if not user:
+                return
+            try:
+                self.mutate(path, data, user)
+            except (ValueError, TypeError, OverflowError, sqlite3.IntegrityError) as exc:
+                self.fail(HTTPStatus.CONFLICT if isinstance(exc, sqlite3.IntegrityError) else HTTPStatus.BAD_REQUEST, str(exc)[:250])
+            except sqlite3.Error:
+                self.fail(HTTPStatus.INTERNAL_SERVER_ERROR, "Database operation failed")
+            return
         user = self.require("Administrator", "Laboratory Technician", csrf=True)
         if not user:
             return
         if path == "/api/record-history":
             apply_changes = data.get("apply") is True
-            rows = data.get("records") if isinstance(data.get("records"), list) else ([] if "dashboard" in data else [data])
+            raw_records = data.get("records")
+            rows: list[dict] = raw_records if isinstance(raw_records, list) else ([] if "dashboard" in data else [data])
             if len(rows) > 500:
                 self.fail(HTTPStatus.BAD_REQUEST, "At most 500 records may be submitted at once")
                 return
@@ -719,6 +820,14 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError(f"{field} is too long")
         return value
 
+    @overload
+    @staticmethod
+    def date_value(value: object, field: str, required: Literal[True]) -> str: ...
+
+    @overload
+    @staticmethod
+    def date_value(value: object, field: str, required: Literal[False] = False) -> str | None: ...
+
     @staticmethod
     def date_value(value: object, field: str, required: bool = False) -> str | None:
         text = str(value or "").strip()
@@ -732,8 +841,11 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def money(value: object) -> float:
+        raw = 0 if value is None or value == "" else value
+        if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+            raise ValueError("cost must be a non-negative number")
         try:
-            amount = float(value or 0)
+            amount = float(raw)
         except (TypeError, ValueError):
             raise ValueError("cost must be a non-negative number")
         if not math.isfinite(amount) or amount < 0:
@@ -743,11 +855,15 @@ class Handler(BaseHTTPRequestHandler):
     def mutate(self, path: str, data: dict, user: sqlite3.Row, method: str = "POST") -> None:
         with connect() as conn:
             if path == "/api/categories":
+                if user["role"] != "Administrator":
+                    self.fail(HTTPStatus.FORBIDDEN, "Insufficient permission"); return
                 name = self.text(data, "name", 80)
                 cur = conn.execute("INSERT INTO categories(name) VALUES(?)", (name,))
                 self.audit(conn, user["id"], "Category added", name)
                 self.reply(201, {"id": cur.lastrowid}); return
             if path.startswith("/api/categories/") and method == "PUT":
+                if user["role"] != "Administrator":
+                    self.fail(HTTPStatus.FORBIDDEN, "Insufficient permission"); return
                 ident = int(path.rsplit("/", 1)[1]); name = self.text(data, "name", 80)
                 active = int(bool(data.get("active", True)))
                 cur = conn.execute("UPDATE categories SET name=?,active=? WHERE id=?", (name, active, ident))
@@ -755,11 +871,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.audit(conn, user["id"], "Category updated", name)
                 self.reply(200, {"ok": True}); return
             if path == "/api/locations":
+                if user["role"] != "Administrator":
+                    self.fail(HTTPStatus.FORBIDDEN, "Insufficient permission"); return
                 name, desc = self.text(data, "name", 100), self.text(data, "description", 500, False)
                 cur = conn.execute("INSERT INTO locations(name,description) VALUES(?,?)", (name, desc))
                 self.audit(conn, user["id"], "Location added", name)
                 self.reply(201, {"id": cur.lastrowid}); return
             if path.startswith("/api/locations/") and method == "PUT":
+                if user["role"] != "Administrator":
+                    self.fail(HTTPStatus.FORBIDDEN, "Insufficient permission"); return
                 ident = int(path.rsplit("/", 1)[1]); name, desc = self.text(data, "name", 100), self.text(data, "description", 500, False)
                 cur = conn.execute("UPDATE locations SET name=?,description=? WHERE id=?", (name, desc, ident))
                 if not cur.rowcount: raise ValueError("Location not found")
@@ -774,8 +894,8 @@ class Handler(BaseHTTPRequestHandler):
                 password = str(data.get("password", ""))
                 if role not in ROLES:
                     raise ValueError("Invalid user role")
-                if len(password) < 12:
-                    raise ValueError("Password must contain at least 12 characters")
+                if len(password) < 8:
+                    raise ValueError("Password must contain at least 8 characters")
                 cur = conn.execute("INSERT INTO users(username,display_name,password_hash,role) VALUES(?,?,?,?)",
                                    (username, display_name, hash_password(password), role))
                 self.audit(conn, user["id"], "User created", f"{username} ({role})")
@@ -785,6 +905,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.fail(HTTPStatus.FORBIDDEN, "Insufficient permission"); return
                 ident = int(path.rsplit("/", 1)[1])
                 display_name = self.text(data, "display_name", 120)
+                username = self.text(data, "username", 80) if "username" in data else None
                 role = self.text(data, "role", 40)
                 active = int(bool(data.get("active", True)))
                 if role not in ROLES:
@@ -792,14 +913,18 @@ class Handler(BaseHTTPRequestHandler):
                 if ident == user["id"] and not active:
                     raise ValueError("You cannot deactivate your own account")
                 password = str(data.get("password", "") or "")
+                sets = ["display_name=?", "role=?", "active=?"]
+                params: list[object] = [display_name, role, active]
+                if username is not None:
+                    sets.append("username=?")
+                    params.append(username)
                 if password:
-                    if len(password) < 12:
-                        raise ValueError("Password must contain at least 12 characters")
-                    cur = conn.execute("UPDATE users SET display_name=?,role=?,active=?,password_hash=? WHERE id=?",
-                                       (display_name, role, active, hash_password(password), ident))
-                else:
-                    cur = conn.execute("UPDATE users SET display_name=?,role=?,active=? WHERE id=?",
-                                       (display_name, role, active, ident))
+                    if len(password) < 8:
+                        raise ValueError("Password must contain at least 8 characters")
+                    sets.append("password_hash=?")
+                    params.append(hash_password(password))
+                params.append(ident)
+                cur = conn.execute(f"UPDATE users SET {','.join(sets)} WHERE id=?", params)
                 if not cur.rowcount:
                     raise ValueError("User not found")
                 if not active:
@@ -865,8 +990,15 @@ class Handler(BaseHTTPRequestHandler):
                 asset_id=int(data.get("asset_id",0));asset=conn.execute("SELECT id FROM assets WHERE id=? AND archived_at IS NULL",(asset_id,)).fetchone()
                 if not asset: raise ValueError("Asset not found")
                 reported_at = self.date_value(data.get("reported_at"), "reported_at", True)
-                cur=conn.execute("INSERT INTO maintenance_records(asset_id,problem,reported_at,technician,status,actions,created_by) VALUES(?,?,?,?,?,?,?)",(asset_id,self.text(data,"problem",1000),reported_at,self.text(data,"technician",160),"Reported",self.text(data,"actions",1000,False),user["id"]))
-                conn.execute("UPDATE assets SET status='Under Maintenance',condition='Under Maintenance',updated_at=CURRENT_TIMESTAMP WHERE id=?",(asset_id,));self.audit(conn,user["id"],"Maintenance reported",data["problem"],asset_id);self.reply(201,{"id":cur.lastrowid});return
+                technician = self.text(data,"technician",160,False) or "Unassigned"
+                severity = self.text(data,"severity",30,False) or "Under Maintenance"
+                if severity not in {"Under Maintenance", "Defective"}:
+                    raise ValueError("Invalid severity")
+                problem = self.text(data,"problem",1000)
+                cur=conn.execute("INSERT INTO maintenance_records(asset_id,problem,reported_at,technician,status,actions,created_by) VALUES(?,?,?,?,?,?,?)",(asset_id,problem,reported_at,technician,"Reported",self.text(data,"actions",1000,False),user["id"]))
+                conn.execute("UPDATE assets SET status=?,condition=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",(severity,severity,asset_id))
+                self.audit(conn,user["id"],"Defective reported" if severity=="Defective" else "Maintenance reported",problem,asset_id)
+                self.reply(201,{"id":cur.lastrowid});return
             if path.startswith("/api/maintenance/") and method == "PUT":
                 ident=int(path.rsplit("/",1)[1]);status=self.text(data,"status",30)
                 if status not in {"Reported","Under Inspection","Under Repair","Completed","Unrepairable"}: raise ValueError("Invalid maintenance status")

@@ -73,6 +73,27 @@ services:
     networks:
       - clams-network
 
+  tailscale:
+    image: tailscale/tailscale:v1.78.3
+    container_name: clams-tailscale
+    hostname: clams
+    restart: unless-stopped
+    profiles:
+      - tailscale
+    depends_on:
+      proxy:
+        condition: service_healthy
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/tailscale-serve.json
+      TS_USERSPACE: "true"
+    volumes:
+      - tailscale-data:/var/lib/tailscale
+      - ./tailscale-serve.json:/config/tailscale-serve.json:ro
+    networks:
+      - clams-network
+
 networks:
   clams-network:
     driver: bridge
@@ -81,3 +102,4 @@ volumes:
   clams-data:
   caddy-data:
   caddy-config:
+  tailscale-data:

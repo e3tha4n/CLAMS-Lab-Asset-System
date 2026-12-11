@@ -60,7 +60,81 @@
   const canWrite = () =>
     currentUser && ['Administrator', 'Laboratory Technician'].includes(currentUser.role);
 
+  const canAssign = () =>
+    currentUser && ['Administrator', 'Laboratory Technician', 'Instructor'].includes(currentUser.role);
+
   const isAdmin = () => currentUser && currentUser.role === 'Administrator';
+
+  const isBasicUser = () => currentUser && currentUser.role === 'User';
+
+  const canReportMaintenance = () =>
+    currentUser && ['Administrator', 'Laboratory Technician', 'Instructor', 'User'].includes(currentUser.role);
+
+  const canForwardMaintenance = () =>
+    currentUser && ['Administrator', 'Instructor'].includes(currentUser.role);
+
+  function visibleNavGroups() {
+    if (isBasicUser()) {
+      return [
+        { label: 'Overview', items: [['dashboard', 'Dashboard', 'house']] },
+        {
+          label: 'Lab Equipment',
+          items: [
+            ['inventory', 'Asset Inventory', 'boxes'],
+            ['borrowed', 'Borrowed Equipment', 'hand'],
+            ['maintenance', 'Report & Maintenance', 'wrench'],
+          ],
+        },
+        { label: 'Account', items: [['account', 'My Account', 'users']] },
+      ];
+    }
+    if (currentUser && currentUser.role === 'Instructor') {
+      return [
+        { label: 'Overview', items: [['dashboard', 'Dashboard', 'house']] },
+        {
+          label: 'Inventory',
+          items: [
+            ['inventory', 'Asset Inventory', 'boxes'],
+            ['categories', 'Categories', 'layers'],
+            ['locations', 'Locations', 'pin'],
+          ],
+        },
+        {
+          label: 'Operations',
+          items: [
+            ['assignment', 'Asset Assignment', 'swap'],
+            ['borrowed', 'Borrowed Equipment', 'hand'],
+            ['maintenance', 'Maintenance', 'wrench'],
+          ],
+        },
+        { label: 'Insights', items: [['reports', 'Reports', 'chart']] },
+        { label: 'Account', items: [['account', 'My Account', 'users']] },
+      ];
+    }
+    return navGroups.map((group) =>
+      group.label === 'Administration' && !isAdmin()
+        ? { label: 'Account', items: [['account', 'My Account', 'users']] }
+        : group
+    );
+  }
+
+  function renderNav() {
+    const groups = visibleNavGroups();
+    $('#nav').innerHTML = groups
+      .map(
+        (group) => `
+      <div class="nav-group">
+        <div class="nav-label">${esc(group.label)}</div>
+        ${group.items
+          .map(
+            ([key, label, iconName]) =>
+              `<button data-page="${key}" class="${key === page ? 'active' : ''}">${icon(iconName)}${label}</button>`
+          )
+          .join('')}
+      </div>`
+      )
+      .join('');
+  }
 
   const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -250,7 +324,14 @@
            <button class="btn" data-action="add-maintenance">${icon('wrench')} Maintenance</button>
            <button class="btn btn-primary" data-page="records">${icon('filePlus')} Asset Records</button>
          </div>`
-      : '';
+      : canAssign()
+        ? `<div class="toolbar">
+             <button class="btn" data-page="assignment">${icon('swap')} Assign Equipment</button>
+             <button class="btn btn-primary" data-action="add-maintenance">${icon('wrench')} Report Issue</button>
+           </div>`
+        : `<div class="toolbar">
+             <button class="btn btn-primary" data-action="add-maintenance">${icon('wrench')} Report Defective / Issue</button>
+           </div>`;
 
     $('#content').innerHTML = `
       <div class="page-head view-enter">
@@ -396,6 +477,7 @@
             <div class="action-group">
               <button class="btn btn-sm btn-icon" data-action="view-asset" data-id="${asset.id}" title="View details & timeline" aria-label="View details">${icon('eye')}</button>
               <button class="btn btn-sm btn-icon" data-action="label-asset" data-id="${asset.id}" title="Printable QR label" aria-label="Printable QR label">${icon('qr')}</button>
+              ${canReportMaintenance() ? `<button class="btn btn-sm btn-icon" data-action="report-asset-issue" data-id="${asset.id}" title="Report defective / issue" aria-label="Report issue">${icon('wrench')}</button>` : ''}
               ${canWrite() ? `<button class="btn btn-sm btn-icon" data-action="edit-asset" data-id="${asset.id}" title="Edit asset" aria-label="Edit asset">${icon('edit')}</button>` : ''}
               ${isAdmin() ? `<button class="btn btn-sm btn-icon btn-danger" data-action="archive-asset" data-id="${asset.id}" title="Archive asset" aria-label="Archive asset">${icon('archive')}</button>` : ''}
             </div>
@@ -499,8 +581,8 @@
     const active = state.categories.filter((c) => c.active).length;
     const archived = total - active;
     const totalAssets = state.assets.length;
-    const actionBtn = canWrite() ? `<button class="btn btn-primary btn-icon" data-action="add-category" title="Add category" aria-label="Add category">${icon('plus')}</button>` : '';
-    const cta = canWrite() ? '<button class="btn btn-sm btn-primary" data-action="add-category">Add category</button>' : '';
+    const actionBtn = isAdmin() ? `<button class="btn btn-primary btn-icon" data-action="add-category" title="Add category" aria-label="Add category">${icon('plus')}</button>` : '';
+    const cta = isAdmin() ? '<button class="btn btn-sm btn-primary" data-action="add-category">Add category</button>' : '';
 
     const cards = [
       ['Total categories', total, 'layers', 'Configured groups', ''],
@@ -544,9 +626,9 @@
                     <td>${badge(category.active ? 'Active' : 'Archived')}</td>
                     <td>
                       <div class="action-group">
-                        ${canWrite() ? `<button class="btn btn-sm btn-icon" data-action="edit-category" data-id="${category.id}" title="Edit category" aria-label="Edit category">${icon('edit')}</button>` : ''}
+                        ${isAdmin() ? `<button class="btn btn-sm btn-icon" data-action="edit-category" data-id="${category.id}" title="Edit category" aria-label="Edit category">${icon('edit')}</button>` : ''}
                         ${
-                          isAdmin() || (!category.active && canWrite())
+                          isAdmin()
                             ? `<button class="btn btn-sm btn-icon ${category.active ? 'btn-danger' : ''}" data-action="toggle-category" data-id="${category.id}" title="${category.active ? 'Archive category' : 'Activate category'}" aria-label="${category.active ? 'Archive category' : 'Activate category'}">${icon(category.active ? 'archive' : 'checkCircle')}</button>`
                             : ''
                         }
@@ -589,8 +671,8 @@
     }));
     const populated = counts.filter((l) => l.count > 0).length;
     const topLoc = counts.slice().sort((a, b) => b.count - a.count)[0];
-    const actionBtn = canWrite() ? `<button class="btn btn-primary btn-icon" data-action="add-location" title="Add location" aria-label="Add location">${icon('plus')}</button>` : '';
-    const cta = canWrite() ? '<button class="btn btn-sm btn-primary" data-action="add-location">Add location</button>' : '';
+    const actionBtn = isAdmin() ? `<button class="btn btn-primary btn-icon" data-action="add-location" title="Add location" aria-label="Add location">${icon('plus')}</button>` : '';
+    const cta = isAdmin() ? '<button class="btn btn-sm btn-primary" data-action="add-location">Add location</button>' : '';
 
     const cards = [
       ['Total locations', total, 'pin', 'Registered labs & rooms', ''],
@@ -634,7 +716,7 @@
                     <td><b>${location.count}</b></td>
                     <td>
                       <div class="action-group">
-                        ${canWrite() ? `<button class="btn btn-sm btn-icon" data-action="edit-location" data-id="${location.id}" title="Edit location" aria-label="Edit location">${icon('edit')}</button>` : ''}
+                        ${isAdmin() ? `<button class="btn btn-sm btn-icon" data-action="edit-location" data-id="${location.id}" title="Edit location" aria-label="Edit location">${icon('edit')}</button>` : ''}
                         ${isAdmin() ? `<button class="btn btn-sm btn-icon btn-danger" data-action="delete-location" data-id="${location.id}" title="Delete location" aria-label="Delete location">${icon('trash')}</button>` : ''}
                       </div>
                     </td>
@@ -704,7 +786,7 @@
                   <td>${esc(item.returned_at || '\u2014')}</td>
                   <td>${esc(item.remarks || '')}</td>
                   <td>${badge(statusLabel)}</td>
-                  <td>${!item.returned_at && canWrite() ? `<button class="btn btn-sm btn-icon" data-action="return-assignment" data-id="${item.id}" title="Mark as returned" aria-label="Mark as returned">${icon('checkCircle')}</button>` : ''}</td>
+                  <td>${!item.returned_at && canAssign() ? `<button class="btn btn-sm btn-icon" data-action="return-assignment" data-id="${item.id}" title="Mark as returned" aria-label="Mark as returned">${icon('checkCircle')}</button>` : ''}</td>
                 </tr>`;
                   })
                   .join('') || emptyRow(9, 'No matching assignment records.')
@@ -742,7 +824,7 @@
   }
 
   function assignmentView() {
-    const formSection = canWrite()
+    const formSection = canAssign()
       ? `
       <section class="panel" style="margin-bottom:17px">
         <div class="panel-title">New assignment</div>
@@ -751,10 +833,14 @@
             <div class="field">
               <label>Available equipment</label>
               <select name="asset_id" required>
-                ${state.assets
-                  .filter((asset) => asset.status === 'Available' && asset.condition === 'Good')
-                  .map((asset) => `<option value="${asset.id}">${esc(asset.tag)} \u2014 ${esc(asset.name)}</option>`)
-                  .join('')}
+                ${
+                  state.assets.filter((asset) => asset.status === 'Available' && asset.condition === 'Good').length
+                    ? state.assets
+                        .filter((asset) => asset.status === 'Available' && asset.condition === 'Good')
+                        .map((asset) => `<option value="${asset.id}">${esc(asset.tag)} \u2014 ${esc(asset.name)}</option>`)
+                        .join('')
+                    : '<option value="" disabled selected>No available assets</option>'
+                }
               </select>
             </div>
             <div class="field">
@@ -804,7 +890,7 @@
             .join('')}
         </select>
         <button class="btn btn-icon" data-action="export-assignments-csv" title="Export CSV" aria-label="Export CSV">${icon('download')}</button>
-        ${canWrite() ? `<button class="btn btn-primary btn-icon" data-page="assignment" title="New Assignment" aria-label="New Assignment">${icon('plus')}</button>` : ''}
+        ${canAssign() ? `<button class="btn btn-primary btn-icon" data-page="assignment" title="New Assignment" aria-label="New Assignment">${icon('plus')}</button>` : ''}
       </div>`;
     return `${pageHead('Borrowed Equipment', 'Track active, overdue, and returned equipment loans.', toolbar)}${assignmentStatsHtml()}${assignmentTable(filtered, 'Borrowed equipment log')}`;
   }
@@ -818,9 +904,9 @@
     const toolbar = `
       <div class="toolbar">
         <button class="btn btn-icon" data-action="export-maintenance-csv" title="Export Maintenance CSV" aria-label="Export Maintenance CSV">${icon('download')}</button>
-        ${canWrite() ? `<button class="btn btn-primary btn-icon" data-action="add-maintenance" title="Report maintenance" aria-label="Report maintenance">${icon('plus')}</button>` : ''}
+        ${canReportMaintenance() ? `<button class="btn btn-primary btn-icon" data-action="add-maintenance" title="Report maintenance" aria-label="Report maintenance">${icon('plus')}</button>` : ''}
       </div>`;
-    const cta = canWrite() ? '<button class="btn btn-sm btn-primary" data-action="add-maintenance">Report maintenance</button>' : '';
+    const cta = canReportMaintenance() ? '<button class="btn btn-sm btn-primary" data-action="add-maintenance">Report maintenance</button>' : '';
 
     const cards = [
       ['Total tickets', total, 'wrench', 'All maintenance logs', ''],
@@ -829,8 +915,54 @@
       ['Unrepairable', unrepairable, 'alert', 'Marked defective', 'background:var(--red-bg);color:var(--red)'],
     ];
 
+    const userReportPanel = isBasicUser()
+      ? `
+      <section class="panel" style="margin-bottom:17px">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">Report a Problem</div>
+            <div class="panel-sub">Submit a defective item or maintenance issue for instructors, technicians, and admins.</div>
+          </div>
+        </div>
+        <form id="userReportForm">
+          <div class="form-grid">
+            <div class="field">
+              <label>Equipment / Asset</label>
+              <select name="asset_id" required>
+                ${
+                  state.assets.length
+                    ? state.assets.map((a) => `<option value="${a.id}">${esc(a.tag)} \u2014 ${esc(a.name)} (${esc(a.location)})</option>`).join('')
+                    : '<option value="" disabled selected>No assets available</option>'
+                }
+              </select>
+            </div>
+            <div class="field">
+              <label>Issue Type</label>
+              <select name="severity" required>
+                <option value="Defective">Defective / Broken</option>
+                <option value="Under Maintenance">Needs Maintenance</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Date Reported</label>
+              <input name="reported_at" type="date" required value="${todayIso()}">
+            </div>
+            <div class="field">
+              <label>Location / Room Notes</label>
+              <input name="actions" placeholder="Optional extra details">
+            </div>
+            <div class="field full">
+              <label>Problem Description</label>
+              <textarea name="problem" required placeholder="Describe what is defective or not working"></textarea>
+            </div>
+          </div>
+          <button class="btn btn-primary" type="submit">${icon('wrench')} Submit Problem Report</button>
+        </form>
+      </section>`
+      : '';
+
     return `
-      ${pageHead('Maintenance', 'Service history for active and archived assets.', toolbar)}
+      ${pageHead(isBasicUser() ? 'Report & Maintenance' : 'Maintenance', isBasicUser() ? 'Report defective equipment and track repair status.' : 'Service history for active and archived assets.', toolbar)}
       <section class="stats">
         ${cards
           .map(
@@ -843,6 +975,7 @@
           )
           .join('')}
       </section>
+      ${userReportPanel}
       <div class="wide-grid">
         <section class="panel table-panel">
           <div class="panel-head">
@@ -857,6 +990,7 @@
                 <tr>
                   <th>Asset</th>
                   <th>Problem</th>
+                  <th>Reported By</th>
                   <th>Reported</th>
                   <th>Technician</th>
                   <th>Status</th>
@@ -872,18 +1006,33 @@
                   <tr>
                     <td><b>${esc(item.tag)}</b></td>
                     <td>${esc(item.problem)}</td>
+                    <td>
+                      <span class="actor-cell">
+                        <span class="mini-avatar">${esc(userInitials(item.reporter_name || 'Sys'))}</span>
+                        <span>${esc(item.reporter_name || 'System')}</span>
+                      </span>
+                    </td>
                     <td>${esc(item.reported_at)}</td>
                     <td>${esc(item.technician)}</td>
                     <td>${badge(item.status)}</td>
                     <td>${esc(item.actions || '\u2014')}</td>
-                    <td>${
-                      !['Completed', 'Unrepairable'].includes(item.status) && canWrite()
-                        ? `<button class="btn btn-sm btn-icon" data-action="update-maintenance" data-id="${item.id}" title="Update status & notes" aria-label="Update maintenance">${icon('edit')}</button>`
-                        : ''
-                    }</td>
+                    <td>
+                      <div class="action-group">
+                        ${
+                          item.status === 'Reported' && canForwardMaintenance()
+                            ? `<button class="btn btn-sm btn-icon" data-action="forward-maintenance" data-id="${item.id}" title="Pass to Technician" aria-label="Pass to Technician">${icon('arrowRight')}</button>`
+                            : ''
+                        }
+                        ${
+                          !['Completed', 'Unrepairable'].includes(item.status) && canWrite()
+                            ? `<button class="btn btn-sm btn-icon" data-action="update-maintenance" data-id="${item.id}" title="Update status & notes" aria-label="Update maintenance">${icon('edit')}</button>`
+                            : ''
+                        }
+                      </div>
+                    </td>
                   </tr>`
                     )
-                    .join('') || emptyRow(7, 'No maintenance records yet.', cta)
+                    .join('') || emptyRow(8, 'No maintenance records yet.', cta)
                 }
               </tbody>
             </table>
@@ -942,7 +1091,7 @@
     const actions = `
       <div class="toolbar">
         <button class="btn" data-action="export-inventory-csv">${icon('download')} Export CSV</button>
-        <button class="btn btn-primary" onclick="window.print()">${icon('print')} Print</button>
+        <button class="btn btn-primary" data-action="print-page">${icon('print')} Print</button>
       </div>`;
 
     const cards = [
@@ -1167,11 +1316,19 @@
   function userAvatarClass(role) {
     if (role === 'Laboratory Technician') return 'role-tech';
     if (role === 'Instructor') return 'role-inst';
+    if (role === 'User') return 'role-user';
     return '';
   }
 
   function roleBadge(role) {
-    const cls = role === 'Administrator' ? 'blue' : role === 'Laboratory Technician' ? 'green' : 'orange';
+    const cls =
+      role === 'Administrator'
+        ? 'blue'
+        : role === 'Laboratory Technician'
+          ? 'green'
+          : role === 'Instructor'
+            ? 'orange'
+            : 'blue';
     return `<span class="tag tag-${cls}">${esc(role)}</span>`;
   }
 
@@ -1237,7 +1394,8 @@
     const adminCount = state.users.filter((u) => u.role === 'Administrator').length;
     const techCount = state.users.filter((u) => u.role === 'Laboratory Technician').length;
     const instCount = state.users.filter((u) => u.role === 'Instructor').length;
-    const staffCount = techCount + instCount;
+    const userCount = state.users.filter((u) => u.role === 'User').length;
+    const staffCount = techCount + instCount + userCount;
     const rows = filteredUsers();
 
     const actionBtn = `
@@ -1245,7 +1403,7 @@
         <input id="userSearch" type="search" placeholder="Search name or username..." value="${esc(userQuery)}">
         <select id="userRoleFilter" aria-label="Filter by role">
           <option value="">All roles</option>
-          ${['Administrator', 'Laboratory Technician', 'Instructor']
+          ${['Administrator', 'Laboratory Technician', 'Instructor', 'User']
             .map((r) => `<option value="${r}" ${userRoleFilter === r ? 'selected' : ''}>${r}</option>`)
             .join('')}
         </select>
@@ -1315,9 +1473,77 @@
               <div class="bar-label"><span>Instructors</span><b>${instCount}</b></div>
               <div class="bar maintenance"><span style="width:${total ? Math.max(instCount ? 4 : 0, (instCount / total) * 100) : 0}%"></span></div>
             </div>
+            <div>
+              <div class="bar-label"><span>Users</span><b>${userCount}</b></div>
+              <div class="bar blue"><span style="width:${total ? Math.max(userCount ? 4 : 0, (userCount / total) * 100) : 0}%"></span></div>
+            </div>
           </div>
         </section>
       </div>`;
+  }
+
+  function accountView() {
+    const me = state.users.find((u) => currentUser && u.id === currentUser.id) || {
+      display_name: currentUser?.name || 'User',
+      username: currentUser?.username || '',
+      role: currentUser?.role || 'User',
+      active: 1,
+    };
+    const roleDesc = {
+      Administrator: 'Full access to inventory, operations, audit logs, and user administration.',
+      'Laboratory Technician': 'Operational access to assets, assignments, borrowing, and maintenance.',
+      Instructor: 'Assign/return equipment, report issues, and forward reports to technicians.',
+      User: 'Standard user access: browse lab equipment, check loans, report maintenance issues, and manage your profile.',
+    }[me.role] || '';
+    const actions = `
+      <div class="toolbar">
+        <button class="btn" data-action="edit-profile">${icon('edit')} Edit profile</button>
+        <button class="btn btn-primary" data-action="change-password">${icon('key')} Change password</button>
+      </div>`;
+
+    return `
+      ${pageHead('My Account', 'Your profile, role permissions, and recent activity.', actions)}
+      <section class="panel" style="margin-bottom:17px">
+        <div class="modal-user-banner" style="margin-bottom:0">
+          <span class="user-avatar ${userAvatarClass(me.role)}">${esc(userInitials(me.display_name))}</span>
+          <div style="flex:1">
+            <h3>${esc(me.display_name)} <span class="you-pill">You</span></h3>
+            <p>@${esc(me.username)} \u00b7 ${esc(roleDesc)}</p>
+          </div>
+          <div class="action-group">${roleBadge(me.role)} ${badge(me.active ? 'Active' : 'Inactive')}</div>
+        </div>
+      </section>
+      <section class="panel table-panel">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">My Recent Activity</div>
+            <div class="panel-sub">${state.activity.length} recorded events</div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Date and time</th><th>Action</th><th>Asset</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              ${
+                state.activity
+                  .slice(0, 20)
+                  .map(
+                    (item) => `
+                <tr>
+                  <td>${esc(item.created_at)}</td>
+                  <td>${actionBadge(item.action)}</td>
+                  <td>${item.tag ? `<b>${esc(item.tag)}</b>` : '\u2014'}</td>
+                  <td>${esc(item.description)}</td>
+                </tr>`
+                  )
+                  .join('') || emptyRow(4, 'No activity recorded for your account yet.')
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>`;
   }
 
   function recordTypeSchema() {
@@ -1486,7 +1712,7 @@
         </select>
         ${canWrite() ? `<button class="btn btn-icon" data-action="import-legacy" title="Import browser data" aria-label="Import browser data">${icon('upload')}</button>` : ''}
         <button class="btn btn-icon" data-action="export-records-json" title="Export JSON" aria-label="Export JSON">${icon('download')}</button>
-        <button class="btn btn-icon" onclick="window.print()" title="Print" aria-label="Print">${icon('print')}</button>
+        <button class="btn btn-icon" data-action="print-page" title="Print" aria-label="Print">${icon('print')}</button>
       </div>`;
 
     const cards = [
@@ -1614,9 +1840,11 @@
       reports: reportsView,
       activity: activityView,
       users: usersView,
+      account: accountView,
       records: recordsView,
     };
-    $('#content').innerHTML = (views[page] || views.dashboard)();
+    if (!views[page]) return renderDashboard(state, recordHistory);
+    $('#content').innerHTML = views[page]();
     animateCounters();
   }
 
@@ -1939,17 +2167,28 @@
     };
   }
 
-  function openMaintenanceForm() {
+  function openMaintenanceForm(preselectedAssetId = null) {
     openModal(
-      'Report maintenance',
+      isBasicUser() ? 'Report Defective / Issue' : 'Report maintenance',
       `<form id="simpleForm">
         <div class="modal-section">
           <div class="modal-section-title">Equipment &amp; Issue</div>
           <div class="form-grid">
-            <div class="field full">
+            <div class="field">
               <label>Asset</label>
               <select name="asset_id" required>
-                ${state.assets.map((a) => `<option value="${a.id}">${esc(a.tag)} \u2014 ${esc(a.name)}</option>`).join('')}
+                ${
+                  state.assets.length
+                    ? state.assets.map((a) => `<option value="${a.id}" ${preselectedAssetId === a.id ? 'selected' : ''}>${esc(a.tag)} \u2014 ${esc(a.name)}</option>`).join('')
+                    : '<option value="" disabled selected>No assets available</option>'
+                }
+              </select>
+            </div>
+            <div class="field">
+              <label>Issue Type</label>
+              <select name="severity" required>
+                <option value="Defective">Defective / Broken</option>
+                <option value="Under Maintenance">Needs Maintenance</option>
               </select>
             </div>
             <div class="field full">
@@ -1959,25 +2198,25 @@
           </div>
         </div>
         <div class="modal-section">
-          <div class="modal-section-title">Assignment &amp; Notes</div>
+          <div class="modal-section-title">Report Details</div>
           <div class="form-grid">
             <div class="field">
               <label>Date reported</label>
               <input name="reported_at" type="date" required value="${todayIso()}">
             </div>
             <div class="field">
-              <label>Technician</label>
-              <input name="technician" required placeholder="Assigned technician">
+              <label>Technician (optional)</label>
+              <input name="technician" placeholder="Unassigned">
             </div>
             <div class="field full">
-              <label>Initial notes</label>
-              <textarea name="actions" placeholder="Optional diagnostic notes"></textarea>
+              <label>Additional notes</label>
+              <textarea name="actions" placeholder="Optional details or room location"></textarea>
             </div>
           </div>
         </div>
       </form>`,
-      'Create report',
-      { icon: 'wrench', sub: 'Log a new service ticket' }
+      'Submit report',
+      { icon: 'wrench', sub: 'Notify administrators, technicians, and instructors' }
     );
     $('#modalSubmit').onclick = async () => {
       const form = $('#simpleForm');
@@ -1986,7 +2225,58 @@
         await api('/api/maintenance', 'POST', Object.fromEntries(new FormData(form)));
         await refreshAndRender();
         closeModal();
-        toast('Maintenance report created');
+        toast('Issue reported');
+      } catch (error) {
+        toast(error.message);
+      }
+    };
+  }
+
+  function openForwardMaintenanceForm(id) {
+    const item = state.maintenance.find((m) => m.id === id);
+    if (!item) return;
+    const techs = state.users.filter((u) => u.role === 'Laboratory Technician' && u.active);
+    const techField = techs.length
+      ? `<select name="technician" required>
+           ${techs.map((t) => `<option value="${esc(t.display_name)}">${esc(t.display_name)} (@${esc(t.username)})</option>`).join('')}
+         </select>`
+      : `<input name="technician" required placeholder="Enter technician name">`;
+
+    openModal(
+      'Pass Report to Technician',
+      `
+      <div class="modal-user-banner">
+        <span class="modal-icon" style="background:var(--orange-bg);color:var(--orange)">${icon('wrench')}</span>
+        <div style="flex:1">
+          <h3>${esc(item.tag)} \u2014 ${esc(item.asset_name || 'Equipment')}</h3>
+          <p>${esc(item.problem)}</p>
+        </div>
+        ${badge(item.status)}
+      </div>
+      <form id="forwardForm">
+        <div class="modal-section">
+          <div class="modal-section-title">Assign Technician</div>
+          <div class="field" style="margin-bottom:12px">
+            <label>Laboratory Technician</label>
+            ${techField}
+          </div>
+          <div class="field">
+            <label>Forwarding Notes (optional)</label>
+            <textarea name="notes" placeholder="Instructions or priority notes for the technician"></textarea>
+          </div>
+        </div>
+      </form>`,
+      'Pass to Technician',
+      { icon: 'arrowRight', sub: `Reported by ${item.reporter_name || 'User'} on ${item.reported_at}` }
+    );
+    $('#modalSubmit').onclick = async () => {
+      const form = $('#forwardForm');
+      if (!form.reportValidity()) return;
+      try {
+        await api(`/api/maintenance/${id}/forward`, 'POST', Object.fromEntries(new FormData(form)));
+        await refreshAndRender();
+        closeModal();
+        toast('Report passed to technician');
       } catch (error) {
         toast(error.message);
       }
@@ -2107,8 +2397,8 @@
         <div class="modal-section">
           <div class="modal-section-title">New Credentials</div>
           <div class="field">
-            <label>New password (min 12 characters)</label>
-            <input name="password" type="password" required minlength="12" autocomplete="new-password" placeholder="Enter at least 12 characters">
+            <label>New password (min 8 characters)</label>
+            <input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="Enter at least 8 characters">
           </div>
         </div>
       </form>`,
@@ -2142,7 +2432,8 @@
     const roleHints = {
       Administrator: 'Full control over inventory, users, and archives.',
       'Laboratory Technician': 'Can create/update assets, assignments, and maintenance.',
-      Instructor: 'Read-only view of inventory, availability, and reports.',
+      Instructor: 'Can assign/return equipment, report issues, and forward reports to technicians.',
+      User: 'Can browse equipment, view loans, report maintenance, and manage own profile.',
     };
 
     const banner = existing
@@ -2166,7 +2457,7 @@
           <div class="form-grid">
             <div class="field">
               <label>Username</label>
-              <input name="username" required maxlength="80" value="${esc(item.username)}" ${id ? 'disabled' : ''}>
+              <input name="username" required maxlength="80" value="${esc(item.username)}">
             </div>
             <div class="field">
               <label>Display name</label>
@@ -2180,7 +2471,7 @@
             <div class="field">
               <label>Role</label>
               <select name="role" id="userModalRole">
-                ${['Administrator', 'Laboratory Technician', 'Instructor']
+                ${['Administrator', 'Laboratory Technician', 'Instructor', 'User']
                   .map((r) => `<option ${item.role === r ? 'selected' : ''}>${r}</option>`)
                   .join('')}
               </select>
@@ -2198,8 +2489,8 @@
                 : ''
             }
             <div class="field full">
-              <label>${id ? 'New password (leave blank to keep current)' : 'Password (min 12 characters)'}</label>
-              <input name="password" type="password" minlength="12" ${id ? '' : 'required'} autocomplete="new-password">
+              <label>${id ? 'New password (leave blank to keep current)' : 'Password (min 8 characters)'}</label>
+              <input name="password" type="password" minlength="8" ${id ? '' : 'required'} autocomplete="new-password">
             </div>
           </div>
         </div>
@@ -2232,6 +2523,45 @@
     };
   }
 
+  function openEditProfileForm() {
+    openModal(
+      'Edit my profile',
+      `<form id="profileForm">
+        <div class="modal-section">
+          <div class="modal-section-title">Account &amp; Display Details</div>
+          <div class="form-grid">
+            <div class="field">
+              <label>Username</label>
+              <input name="username" required maxlength="80" value="${esc(currentUser?.username || '')}">
+            </div>
+            <div class="field">
+              <label>Display name</label>
+              <input name="display_name" required maxlength="120" value="${esc(currentUser?.name || '')}">
+            </div>
+          </div>
+        </div>
+      </form>`,
+      'Save profile',
+      { icon: 'users', sub: `@${currentUser?.username || ''}` }
+    );
+    $('#modalSubmit').onclick = async () => {
+      const form = $('#profileForm');
+      if (!form.reportValidity()) return;
+      try {
+        const res = await api('/api/profile', 'POST', Object.fromEntries(new FormData(form)));
+        currentUser.username = res.username || currentUser.username;
+        currentUser.name = res.display_name;
+        $('#accountName').textContent = res.display_name;
+        $('#avatar').textContent = userInitials(res.display_name);
+        await refreshAndRender();
+        closeModal();
+        toast('Profile updated');
+      } catch (error) {
+        toast(error.message);
+      }
+    };
+  }
+
   function openChangePasswordForm() {
     openModal(
       'Change my password',
@@ -2243,8 +2573,8 @@
             <input name="current_password" type="password" required autocomplete="current-password">
           </div>
           <div class="field">
-            <label>New password (min 12 characters)</label>
-            <input name="new_password" type="password" required minlength="12" autocomplete="new-password">
+            <label>New password (min 8 characters)</label>
+            <input name="new_password" type="password" required minlength="8" autocomplete="new-password">
           </div>
         </div>
       </form>`,
@@ -2292,6 +2622,9 @@
       switch (action.dataset.action) {
         case 'close-modal':
           closeModal();
+          return;
+        case 'print-page':
+          window.print();
           return;
         case 'view-asset':
           openAssetDetails(id);
@@ -2367,8 +2700,14 @@
         case 'add-maintenance':
           openMaintenanceForm();
           return;
+        case 'report-asset-issue':
+          openMaintenanceForm(id);
+          return;
         case 'update-maintenance':
           openMaintenanceUpdateForm(id);
+          return;
+        case 'forward-maintenance':
+          openForwardMaintenanceForm(id);
           return;
         case 'view-user':
           openUserDetails(id);
@@ -2434,6 +2773,9 @@
         }
         case 'change-password':
           openChangePasswordForm();
+          return;
+        case 'edit-profile':
+          openEditProfileForm();
           return;
         case 'select-record-type':
           currentRecordType = action.dataset.type || 'asset';
@@ -2531,6 +2873,18 @@
   }
 
   async function handleSubmit(event) {
+    if (event.target.id === 'userReportForm') {
+      event.preventDefault();
+      if (!event.target.reportValidity()) return;
+      try {
+        await api('/api/maintenance', 'POST', Object.fromEntries(new FormData(event.target)));
+        await refreshAndRender();
+        toast('Problem report submitted');
+      } catch (error) {
+        toast(error.message);
+      }
+      return;
+    }
     if (event.target.id === 'assignmentForm') {
       event.preventDefault();
       try {
@@ -2652,20 +3006,7 @@
       $('#sidebarBackdrop').onclick = () => toggleDrawer(false);
     }
 
-    $('#nav').innerHTML = navGroups
-      .map(
-        (group) => `
-      <div class="nav-group">
-        <div class="nav-label">${esc(group.label)}</div>
-        ${group.items
-          .map(
-            ([key, label, iconName]) =>
-              `<button data-page="${key}" class="${key === page ? 'active' : ''}">${icon(iconName)}${label}</button>`
-          )
-          .join('')}
-      </div>`
-      )
-      .join('');
+    renderNav();
 
     window.addEventListener('afterprint', () => document.body.classList.remove('printing-label'));
 
@@ -2699,6 +3040,7 @@
       const session = await api('/api/session');
       currentUser = session;
       setCsrfToken(session.csrf);
+      renderNav();
       $('#accountName').textContent = session.name;
       $('#accountRole').textContent = session.role;
       $('#avatar').textContent = session.name

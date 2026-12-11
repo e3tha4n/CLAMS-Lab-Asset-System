@@ -315,6 +315,132 @@ class PersistenceTests(unittest.TestCase):
         }, authenticated=False)
         self.assertEqual(status, 200)
 
+    def test_distinct_role_permissions_and_user_defective_report(self):
+        # Create asset as Administrator
+        status, created_asset = self.request("/api/assets", "POST", {
+            "tag": "ROLE-01", "name": "Lab PC 1", "category": "Desktop Computers",
+            "location": "Computer Laboratory 1", "condition": "Good", "status": "Available"
+        })
+        self.assertEqual(status, 201)
+        asset_id = created_asset["id"]
+
+        # Create Technician, Instructor, and User accounts
+        for uname, role in [("tech_u", "Laboratory Technician"), ("inst_u", "Instructor"), ("std_u", "User")]:
+            st, _ = self.request("/api/users", "POST", {
+                "username": uname, "display_name": uname, "role": role, "password": "role-test-password-123"
+            })
+            self.assertEqual(st, 201)
+
+        def login_as(username):
+            opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+            req = urllib.request.Request(
+                self.base + "/api/login",
+                data=json.dumps({"username": username, "password": "role-test-password-123"}).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with opener.open(req) as resp:
+                csrf = json.loads(resp.read())["csrf"]
+            def call(path, method="GET", data=None):
+                headers = {"X-CSRF-Token": csrf} if method != "GET" else {}
+                if data is not None:
+                    headers["Content-Type"] = "application/json"
+                r = urllib.request.Request(
+                    self.base + path,
+                    data=json.dumps(data).encode() if data is not None else None,
+                    headers=headers,
+                    method=method,
+                )
+                try:
+                    with opener.open(r) as resp:
+                        return resp.status, json.loads(resp.read() or b"{}")
+                except urllib.error.HTTPError as err:
+                    try:
+                        return err.code, json.loads(err.read() or b"{}")
+                    finally:
+                        err.close()
+            return call
+
+        user_call = login_as("std_u")
+        inst_call = login_as("inst_u")
+        tech_call = login_as("tech_u")
+
+        # User cannot create assets, assignments, or update maintenance status
+        self.assertEqual(user_call("/api/assets", "POST", {"tag": "X-1", "name": "X", "category": "Desktop Computers", "location": "Computer Laboratory 1"})[0], 403)
+        self.assertEqual(user_call("/api/assignments", "POST", {"asset_id": asset_id, "recipient": "Me", "role": "Student", "assigned_at": "2026-12-09"})[0], 403)
+
+        # User CAN report a defective item
+        st, report = user_call("/api/maintenance", "POST", {
+            "asset_id": asset_id, "problem": "Broken power button", "severity": "Defective", "reported_at": "2026-12-09"
+        })
+        self.assertEqual(st, 201)
+        maint_id = report["id"]
+        self.assertEqual(user_call(f"/api/maintenance/{maint_id}", "PUT", {"status": "Completed", "actions": "Done"})[0], 403)
+
+        # Instructor and Technician both see the User's defective report with reporter_name
+        _, inst_boot = inst_call("/api/bootstrap")
+        self.assertEqual(inst_boot["maintenance"][0]["reporter_name"], "std_u")
+        self.assertEqual(inst_boot["maintenance"][0]["reporter_role"], "User")
+        self.assertTrue(any(u["username"] == "tech_u" for u in inst_boot["users"]))
+
+        # User cannot forward; Instructor CAN forward User's report to Technician
+        self.assertEqual(user_call(f"/api/maintenance/{maint_id}/forward", "POST", {"technician": "tech_u"})[0], 403)
+        self.assertEqual(inst_call(f"/api/maintenance/{maint_id}/forward", "POST", {"technician": "tech_u", "notes": "Check PSU"})[0], 200)
+        _, tech_boot = tech_call("/api/bootstrap")
+        self.assertEqual(tech_boot["maintenance"][0]["status"], "Under Inspection")
+        self.assertEqual(tech_boot["maintenance"][0]["technician"], "tech_u")
+
+        # Instructor cannot create assets or update maintenance, CAN be blocked on categories
+        self.assertEqual(inst_call("/api/assets", "POST", {"tag": "X-2", "name": "X", "category": "Desktop Computers", "location": "Computer Laboratory 1"})[0], 403)
+        self.assertEqual(inst_call(f"/api/maintenance/{maint_id}", "PUT", {"status": "Completed", "actions": "Done"})[0], 403)
+
+        # Technician CAN update maintenance, CANNOT create categories or users
+        self.assertEqual(tech_call("/api/categories", "POST", {"name": "Blocked Cat"})[0], 403)
+        self.assertEqual(tech_call("/api/users", "POST", {"username": "x", "display_name": "x", "role": "User", "password": "role-test-password-123"})[0], 403)
+        self.assertEqual(tech_call(f"/api/maintenance/{maint_id}", "PUT", {"status": "Completed", "actions": "Replaced switch"})[0], 200)
+
+        # Instructor CAN assign the now-available asset
+        self.assertEqual(inst_call("/api/assignments", "POST", {"asset_id": asset_id, "recipient": "Class 4A", "role": "Instructor", "assigned_at": "2026-12-09"})[0], 201)
+
+    def test_username_editable_by_admin_and_user(self):
+        status, created = self.request("/api/users", "POST", {
+            "username": "user_one", "display_name": "User One", "role": "User", "password": "User12026!"
+        })
+        self.assertEqual(status, 201)
+        uid = created["id"]
+
+        # Admin edits username
+        status, _ = self.request(f"/api/users/{uid}", "PUT", {
+            "username": "user_one_admin", "display_name": "User One", "role": "User", "active": True
+        })
+        self.assertEqual(status, 200)
+
+        # User logs in with updated username and edits their own username
+        u_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+        def u_call(path, method="GET", body=None, csrf=""):
+            h = {"Content-Type": "application/json"} if body is not None else {}
+            if csrf and method != "GET":
+                h["X-CSRF-Token"] = csrf
+            req = urllib.request.Request(self.base + path, data=(json.dumps(body).encode() if body is not None else None), headers=h, method=method)
+            try:
+                with u_opener.open(req) as resp:
+                    return resp.status, json.loads(resp.read() or b"{}")
+            except urllib.error.HTTPError as err:
+                try:
+                    return err.code, json.loads(err.read() or b"{}")
+                finally:
+                    err.close()
+
+        st, sess = u_call("/api/login", "POST", {"username": "user_one_admin", "password": "User12026!"})
+        self.assertEqual(st, 200)
+        st, prof = u_call("/api/profile", "POST", {"username": "user_one_self", "display_name": "User Self"}, csrf=sess["csrf"])
+        self.assertEqual(st, 200)
+        self.assertEqual(prof["username"], "user_one_self")
+
+        # Duplicate username rejected with 409
+        st, _ = u_call("/api/profile", "POST", {"username": "admin", "display_name": "User Self"}, csrf=sess["csrf"])
+        self.assertEqual(st, 409)
+
 
 if __name__ == "__main__":
     unittest.main()

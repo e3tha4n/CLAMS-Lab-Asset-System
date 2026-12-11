@@ -1269,6 +1269,11 @@ tr:last-child td {
   color: var(--orange);
 }
 
+.user-avatar.role-user {
+  background: #f1f5f9;
+  color: var(--ink);
+}
+
 .user-meta {
   min-width: 0;
 }
