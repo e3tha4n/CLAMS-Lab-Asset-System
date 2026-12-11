@@ -1,0 +1,37 @@
+Administrator
+e3tha4n
+e3tha4n
+e3tha4n404!2026
+
+Laboratory Technician
+Paul Allen Sandrino
+Paul
+Tech12026!
+
+Laboratory Technician
+Gerald Valiente
+Gerald
+Tech22026!
+
+Instructor
+Angelo Rombaon
+Angelo
+Inst12026!
+
+User
+Carl Angelo Olvara
+Carl
+User12026!
+
+User
+Niel Christian Garlando
+Niel
+User22026!
+
+
+
+https://clams.tailaf6826.ts.net
+
+
+docker compose down
+docker compose up -d

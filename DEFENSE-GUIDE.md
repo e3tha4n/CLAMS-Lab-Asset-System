@@ -32,7 +32,7 @@ User Browser (HTTPS / HTTP)
    - Enforces data integrity at the DB level (`UNIQUE` asset tags, partial unique index `one_active_assignment_per_asset`, `CHECK` constraints on roles, cost, conditions, and dates).
 4. **Public Tunnels**:
    - `clams-tunnel` (`cloudflare/cloudflared:2025.2.1`) connects outbound via QUIC to Cloudflare Edge using `CLOUDFLARE_TUNNEL_TOKEN`.
-   - `clams-tailscale` (`tailscale/tailscale:v1.78.3`, optional `--profile tailscale`) uses `tailscale-serve.json` and `tailscale-data` volume for persistent Tailscale Serve/Funnel HTTPS.
+   - `clams-tailscale` (`tailscale/tailscale:v1.78.3`) uses `tailscale-serve.json` and `tailscale-data` volume for persistent Tailscale Serve/Funnel HTTPS (`https://clams.tailaf6826.ts.net`).
 
 ---
 
@@ -61,7 +61,7 @@ User Browser (HTTPS / HTTP)
 
 ```powershell
 # Check all containers and health status
-docker compose --profile tailscale ps
+docker compose ps
 
 # Inspect logs
 docker compose logs -f app

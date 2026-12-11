@@ -57,13 +57,9 @@ Browser (HTTPS / HTTP)
    - `CLAMS_ADMIN_PASSWORD`: initial Administrator password (minimum **12** characters; regular user accounts require minimum **8** characters)
    - `CLOUDFLARE_TUNNEL_TOKEN`: token for your named Cloudflare Tunnel
    - `TS_AUTHKEY` *(optional)*: Tailscale auth key if using the `tailscale` profile
-3. Start the stack (make sure Docker Desktop is running):
+3. Start the full stack (`app`, `proxy`, `tunnel`, and `tailscale`):
    ```powershell
-   # Core stack (app + proxy + cloudflare tunnel)
    docker compose up --build -d
-
-   # Full stack including Tailscale Funnel
-   docker compose --profile tailscale up --build -d
    ```
    *(On Windows PowerShell, if `docker` is not on `PATH`, use `& "C:\Program Files\Docker\Docker\resources\bin\docker.exe"` instead of `docker`.)*
 4. Open CLAMS:
@@ -84,7 +80,7 @@ docker logs clams-quicktunnel --tail 20
 
 ```powershell
 # Check container status and health
-docker compose --profile tailscale ps
+docker compose ps
 
 # View live logs
 docker compose logs -f app
@@ -93,10 +89,10 @@ docker compose logs -f tunnel
 docker compose logs -f tailscale
 
 # Rebuild only the app after code changes
-docker compose --profile tailscale up --build -d app
+docker compose up --build -d app
 
 # Stop containers (preserves clams-data database volume)
-docker compose --profile tailscale down
+docker compose down
 ```
 
 > **Warning:** Never run `docker compose down -v` unless you intentionally want to delete the `clams-data` SQLite database volume.

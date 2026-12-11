@@ -78,8 +78,6 @@ services:
     container_name: clams-tailscale
     hostname: clams
     restart: unless-stopped
-    profiles:
-      - tailscale
     depends_on:
       proxy:
         condition: service_healthy
